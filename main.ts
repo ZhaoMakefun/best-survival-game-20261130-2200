@@ -5,8 +5,10 @@
 // grader) and writes /output/dossier.json with buildDossier from the
 // vendored make.fun library. The run is deterministic: files are copied in
 // sorted order, every copied file is set to mode 0644 and every directory
-// to 0755, and nothing about the run (time, hostname, temp paths) leaks
-// into the output, so two runs write byte-identical trees.
+// inside the output to 0755 (the output directory itself is left alone:
+// in the grader it is a root-owned mount this program cannot chmod), and
+// nothing about the run (time, hostname, temp paths) leaks into the
+// output, so two runs write byte-identical trees.
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
@@ -70,10 +72,16 @@ function copyTreeSorted(source: string, target: string): void {
 }
 
 function normaliseModes(dir: string): void {
+  // Never chmod dir itself: in the grader it is the /output mount, owned
+  // by root while this program runs as uid 65534, so chmod would fail
+  // with EPERM and the run would exit 1. Only the entries inside it are
+  // normalised; the first item popped is always dir itself.
   const stack = [dir];
+  let root = true;
   while (stack.length > 0) {
     const current = stack.pop()!;
-    chmodSync(current, 0o755);
+    if (!root) chmodSync(current, 0o755);
+    root = false;
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const path = join(current, entry.name);
       if (entry.isDirectory()) stack.push(path);
